@@ -1,0 +1,219 @@
+# Superquadric fitting demo
+
+This C program fits a deformable superellipsoid to a sequence of 3D point
+clouds. The source files in the archive are dated August 1993. The macOS
+port builds with the Command Line Tools and the system OpenGL and GLUT
+frameworks.
+
+## Browser demos
+
+Open `website/index.html` in your browser. Use **Choose a demo**
+above the viewer or **Browse demos** to find a specific recording.
+The browser replays are recorded from the C program. The
+mouse spring replay shows a pull and release. Use Shift-left drag
+in the native viewer to pull a vertex yourself.
+
+## Build and run
+
+```sh
+make
+./suq examples/model.dat examples/frame0.xyz examples/frame1.xyz
+```
+
+The cyan wireframe shows the fitted mesh. Red markers show the current
+point cloud. The program loads the first frame at startup and carries the
+fitted model forward when the frame changes.
+
+- **F1** loads the next frame, one per press.
+- **F2** saves a screenshot as `file-0.ppm`, `file-1.ppm`, and so on
+  in the current working directory.
+- **Left drag** zooms. Hold X, Y, or Z to pan along the corresponding axes.
+- **Middle drag** orbits. The right-click menu resets the view or selects
+  a shape parameter that you can change with a vertical left drag.
+  Fitting continues while you edit and applies the fitting bounds.
+- **Esc** exits.
+
+The program can also fit without opening a window. It runs the requested
+number of steps per frame and prints the root-mean-square distance from
+each observed point to its nearest mesh node before and after fitting.
+
+```sh
+./suq --headless 500 examples/model.dat examples/frame0.xyz examples/frame1.xyz
+```
+
+The archive's README pointed to `h11-tap-bend.dat` and
+`data-bent1111/f0` through `f20`. Those files were absent from the ZIP.
+The two included example clouds are synthetic.
+
+## Input format
+
+The model file has five groups. Each group begins with a descriptive
+line followed by whitespace-separated values in this order.
+
+1. Latitude ring count and longitude sample count.
+2. Local stiffness weights `w0` and `w1`.
+3. Overall scale `sc`, three relative axis scales `a1 a2 a3`,
+   and the two shape exponents `e1 e2`.
+4. Taper coefficients `tapx tapy`, then bend amplitude, axial offset,
+   and frequency multiplier `bend1 bend2 bend3`.
+5. Integration step `dt`.
+
+For a single model, each frame file begins with the point count and
+then gives that many `x y z` triples in model units.
+
+## How the fitter works
+
+- `hybroid.c` and `superquadric.c` build a closed triangular mesh on a
+  latitude–longitude grid with two polar caps. Signed powers of sine and
+  cosine give the reference superellipsoid. The X and Y radii taper
+  linearly with height, and a cosine term bends the model along X.
+- `forces.c` searches all mesh nodes for the nearest one to each
+  observation. A spring-like force proportional to the separation pulls
+  that node toward the observation. The search costs one mesh scan per
+  observed point per fitting step.
+- `dynamics.c` uses the summed forces and torques to update translation
+  and quaternion orientation. `deformation.c` projects model-space
+  forces onto analytic shape derivatives to update the global shape
+  parameters. The archived fitting bounds fix both shape exponents at
+  1.0 and restrict the taper and bend parameters.
+- `element.c` and `deformation.c` also implement finite-element stiffness
+  for local vertex displacements. The active fitting loop applies that
+  update when the global scale changes by less than 1e-8 in a step.
+- The source includes experimental surface-distance solvers, sparse and
+  noisy data readers, and a pivoted LU solver. The main fitting loop
+  uses the nearest-node path by default.
+
+
+## Bilinear surface fitting
+
+Pass `--surface` to match observations to bounded bilinear patches
+instead of mesh vertices. The solver alternates between the two
+parameters with several starting points, checking the patch boundaries
+as it goes. The fitter distributes the force to the four corners using
+bilinear weights, including the repeated corners at each pole. Headless
+output reports RMS point-to-surface distance in this mode.
+
+```sh
+./suq --headless 500 --surface examples/model.dat examples/frame0.xyz examples/frame1.xyz
+```
+
+## Reconstructed point joints
+
+The ZIP contains a constraint structure and declarations for computing
+the response of attached models to forces. The implementation is absent.
+This reconstruction runs the existing fitting step on each model and
+then uses the archived full-pivot LU solver to bring corresponding mesh
+vertices together. It computes equal and opposite loads from the
+linearized translation and rotation of the two models. It corrects pose
+after the fit, while the archived declarations also mention shape
+derivatives and velocity terms whose original use is unknown.
+
+```sh
+./suq --coupled examples/model.dat examples/model.dat examples/joint.dat \
+  examples/joint-visible.xyz examples/joint-occluded.xyz
+```
+
+Model A is cyan and model B is green. Yellow markers show the joint
+vertices. Start with both clouds, press **F1** to hide B’s observations,
+and press **J** to toggle the joint. The parameter menu edits model A.
+
+For a controlled comparison, add `--headless 500` before `--coupled`,
+then repeat with `--free` after `--coupled`. In the occluded frame,
+model B moves 0.214 model units with the joint active and stays in
+place with it disabled. The final gap is below 1e-9 with the joint
+and approximately 0.352 without it. Model A can fit its own points
+more closely with the joint disabled. The joint keeps the attachment
+together even when that competes with the point-cloud fit.
+
+The joint file gives the initial translation of A and B as two XYZ
+triples, then a count of one to four attachment pairs. Each pair gives
+one zero-based mesh node index per model. The mesh lists latitude rings
+first and then the south and north poles. Each coupled frame contains
+one count-prefixed point block per model in A/B order. A zero count
+means that model has no observations for that frame.
+
+The standalone page in `website/index.html` contains both recorded runs
+and labels the joint as a reconstruction.
+
+## Other archived experiments
+
+### Image forces
+
+```sh
+./suq --image examples/image-ring examples/model.dat
+./suq --headless 2500 --image examples/image-ring examples/model.dat
+```
+
+The image is a grayscale force field in the XY plane at Z=0. Mesh
+vertices within 0.42 model units of that plane move toward brighter
+pixels. There are no XYZ observations in this example. The headless
+run reports mean sampled image potential across the model, with
+vertices outside the band contributing zero. The synthetic ring run
+increases that measure from 0.174 to 0.314.
+
+The image directory contains `desc` with height and width and `data`
+with one unsigned byte per pixel in row-major order. The first row
+maps to the lowest world Y. The image is centered at the world
+origin, and its longer side spans 3.6 model units. Use
+`--image-strength N` to adjust its weight from the default of 120.
+Add frame files to fit the image and 3D points together.
+
+### Mouse spring and tabletop contact
+
+```sh
+./suq --table -0.7 examples/model.dat
+./suq --headless 5000 --table -0.7 examples/model.dat
+```
+
+**Shift-left drag** a mesh vertex to pull it with a spring in the
+viewing plane. Release to detach. The magenta line indicates the
+spring. This also works in the ordinary viewer and in the two-model
+demo. You can open the model by itself to try the spring without a
+point cloud.
+
+The table setting activates the original soft contact force, which
+pushes vertices up when they fall below the displayed grid. There
+is no gravity in this mode. The example starts in contact and
+reduces the deepest penetration from 0.46 to 0.049 model units in
+5,000 steps.
+
+### Sparse, missing, and noisy data
+
+```sh
+./suq --headless 500 --samples missing examples/twist-model.dat examples/twisted.xyz
+```
+
+Use `--samples full`, `missing`, `sparse`, `sparse20`,
+`sparse20-noisy`, or `noisy`. These expose the archived sampling
+rules. `missing` drops the six observations at zero-based indices
+100 through 105. `sparse` keeps every third observation and appends
+the final two. `sparse20` and `sparse20-noisy` use the archived
+fourth-sample variants. `noisy` alternates the archived positive
+and negative coordinate perturbations. This experiment is
+deterministic across runs.
+
+### Neighbor deformation and twist
+
+```sh
+./suq --headless 500 --neighbors examples/model.dat examples/frame0.xyz
+./suq --headless 65000 --twist 0 examples/twist-model.dat examples/twisted.xyz
+```
+
+`--neighbors` updates displacement from each vertex's mesh
+neighbors and its local force. The new implementation uses the
+archived stencil with simultaneous, timestep-limited updates.
+The original finite-element mode remains the default.
+
+`--twist` starts with an angle in radians and allows the fitter
+to update it. The north and south poles have opposite twist
+angles, and the rotation interpolates with normalized height.
+The viewer also has a **Twist** entry in its parameter menu.
+The archive supplied a commented-out twist formula. The parameter
+derivatives used in fitting are new. From zero, the supplied
+synthetic case reaches approximately 0.649 radians for a target
+generated at 0.68 radians. Pose, shape, and local displacement
+can all contribute to the fit.
+
+The neighbor-smoothing replay uses `examples/dent.xyz`. To run
+the same synthetic input in the native program, run
+`./suq --headless 8000 --neighbors examples/model.dat examples/dent.xyz`.

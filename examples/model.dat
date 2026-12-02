@@ -1,0 +1,10 @@
+Mesh size (latitude rings, longitude samples)
+6 12
+Deformation stiffness (w0, w1)
+10 5
+Superquadric (sc, a1, a2, a3, e1, e2)
+2.0 0.50 0.42 0.58 1.0 1.0
+Taper and bend (tapx, tapy, bend1, bend2, bend3)
+0.28 0.28 0.03 0.0 0.50
+Time step
+0.000001
