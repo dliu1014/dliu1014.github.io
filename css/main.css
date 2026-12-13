@@ -24,3 +24,40 @@ body{font-family:'Roboto', "PT Sans", "Helvetica Neue", Helvetica, Arial, sans-s
 .publication img {
   display: block;
 }
+
+.publication .publication-media {
+  width: 240px;
+}
+.publication video {
+  display: block;
+  width: 95%;
+  max-width: 240px;
+  height: auto;
+}
+.publication video:fullscreen {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: contain;
+}
+.publication video:-webkit-full-screen {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: contain;
+}
+@media (max-width: 600px) {
+  .publication table,
+  .publication tbody,
+  .publication tr,
+  .publication td {
+    display: block;
+    width: 100%;
+  }
+  .publication .publication-media {
+    width: 100%;
+  }
+  .publication img {
+    max-width: 240px;
+  }
+}
